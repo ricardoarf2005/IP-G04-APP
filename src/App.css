@@ -1032,6 +1032,17 @@
   background: #fafbfc;
 }
 
+.data-table tbody tr.table-row-inactive {
+  background: #f8fafc;
+  opacity: 0.7;
+  transition: opacity 0.15s ease;
+}
+
+.data-table tbody tr.table-row-inactive:hover {
+  background: #f1f5f9;
+  opacity: 0.92;
+}
+
 .order-id-cell {
   color: var(--natixis-purple);
   font-weight: 700;
@@ -1893,6 +1904,28 @@
   font-size: 13.5px;
   font-weight: 700;
   color: var(--text-main);
+}
+
+.meta-value-effective {
+  color: #0f766e;
+}
+
+.date-cell-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.25;
+}
+
+.date-kind-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.date-kind-effective {
+  color: #0f766e;
+  font-weight: 600;
 }
 
 .info-banner {

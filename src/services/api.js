@@ -237,17 +237,26 @@ export const userApi = {
         email: payload.email,
         role: payload.role,
         department: payload.department,
-        isActive: Boolean(payload.isActive),
         typeOfContract: payload.typeOfContract,
         endDate: isPermanent ? null : payload.endDate || null,
       }),
     })
   },
 
-  async deleteUser(id) {
-    return fetchApi(`/api/users/${id}`, {
-      method: 'DELETE',
+  async deactivateUser(id) {
+    return fetchApi(`/api/users/${id}/deactivate`, {
+      method: 'PUT',
     })
+  },
+
+  async activateUser(id) {
+    return fetchApi(`/api/users/${id}/activate`, {
+      method: 'PUT',
+    })
+  },
+
+  async setActiveStatus(id, isActive) {
+    return isActive ? userApi.activateUser(id) : userApi.deactivateUser(id)
   },
 
   async getMyEquipmentInPossession() {
@@ -279,6 +288,9 @@ export const userApi = {
           orderId: order.id,
           orderStatus: order.status,
           expectedDeliveryDate: order.expectedDeliveryDate,
+          effectiveDeliveryDate: order.effectiveDeliveryDate,
+          expectedPickupDate: order.expectedPickupDate,
+          effectivePickupDate: order.effectivePickupDate,
           equipmentId: item.equipmentId,
           equipmentName: item.equipmentName || lookup?.name || `Equipamento #${item.equipmentId}`,
           category: item.category || lookup?.category || null,
@@ -404,7 +416,7 @@ export const orderApi = {
     return fetchApi(`/api/order/${orderId}`)
   },
 
-  async createOrder({ items, expectedDeliveryDate }) {
+  async createOrder({ items, expectedDeliveryDate, expectedPickupDate }) {
     const body = {
       items: items.map((item) => ({
         equipmentId: Number(item.equipmentId),
@@ -416,19 +428,29 @@ export const orderApi = {
       body.expectedDeliveryDate = new Date(expectedDeliveryDate).toISOString()
     }
 
+    if (expectedPickupDate) {
+      body.expectedPickupDate = new Date(expectedPickupDate).toISOString()
+    }
+
     return fetchApi('/api/order', {
       method: 'POST',
       body: JSON.stringify(body),
     })
   },
 
-  async updateOrderStatus(orderId, { status, comments }) {
+  async updateOrderStatus(orderId, { status, comments, expectedPickupDate }) {
+    const body = {
+      status,
+      comments: comments || null,
+    }
+
+    if (expectedPickupDate) {
+      body.expectedPickupDate = new Date(expectedPickupDate).toISOString()
+    }
+
     return fetchApi(`/api/order/${orderId}/status`, {
       method: 'PUT',
-      body: JSON.stringify({
-        status,
-        comments: comments || null,
-      }),
+      body: JSON.stringify(body),
     })
   },
 
@@ -440,6 +462,16 @@ export const orderApi = {
       method: 'PUT',
       body: JSON.stringify({
         expectedDeliveryDate: new Date(expectedDeliveryDate).toISOString(),
+        comments: comments || null,
+      }),
+    })
+  },
+
+  async updateExpectedPickupDate(orderId, { expectedPickupDate, comments }) {
+    return fetchApi(`/api/order/${orderId}/expected-pickup-date`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        expectedPickupDate: new Date(expectedPickupDate).toISOString(),
         comments: comments || null,
       }),
     })

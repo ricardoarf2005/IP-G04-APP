@@ -7,7 +7,11 @@ import {
   Laptop,
   PackagePlus,
 } from 'lucide-react'
-import { StatusEnum } from '../constants/enums'
+import {
+  StatusEnum,
+  getDisplayedDeliveryDate,
+  getDisplayedPickupDate,
+} from '../constants/enums'
 import { useApp } from '../context/AppContext'
 import { orderApi } from '../services/api'
 import { StatusBadge } from '../components/StatusBadge'
@@ -89,6 +93,9 @@ export default function EmployeeDashboard() {
           orderId: order.id,
           orderStatus: order.status,
           expectedDeliveryDate: order.expectedDeliveryDate,
+          effectiveDeliveryDate: order.effectiveDeliveryDate,
+          expectedPickupDate: order.expectedPickupDate,
+          effectivePickupDate: order.effectivePickupDate,
           equipmentId: item.equipmentId,
           equipmentName:
             item.equipmentName ||
@@ -215,31 +222,46 @@ export default function EmployeeDashboard() {
               </div>
             ) : (
               <div className="possession-list">
-                {possessionItems.map((item) => (
-                  <div key={item.key} className="possession-item">
-                    <div className="possession-item-main">
-                      <div className="possession-item-title-row">
-                        <span className="qty-pill">{item.quantity}x</span>
-                        <strong>{item.equipmentName}</strong>
+                {possessionItems.map((item) => {
+                  const pickup = getDisplayedPickupDate(item)
+                  const delivery = getDisplayedDeliveryDate(item)
+                  return (
+                    <div key={item.key} className="possession-item">
+                      <div className="possession-item-main">
+                        <div className="possession-item-title-row">
+                          <span className="qty-pill">{item.quantity}x</span>
+                          <strong>{item.equipmentName}</strong>
+                        </div>
+                        <div className="possession-item-meta">
+                          <StatusBadge status={item.orderStatus} size="sm" />
+                          <span>Pedido #{item.orderId}</span>
+                          {pickup.date && (
+                            <span>
+                              {pickup.isEffective
+                                ? 'Levantamento efetivo'
+                                : 'Levantamento provável'}
+                              : {formatDatePT(pickup.date)}
+                            </span>
+                          )}
+                          <span>
+                            {delivery.isEffective
+                              ? 'Entrega efetiva'
+                              : 'Entrega provável'}
+                            : {formatDatePT(delivery.date)}
+                          </span>
+                        </div>
                       </div>
-                      <div className="possession-item-meta">
-                        <StatusBadge status={item.orderStatus} size="sm" />
-                        <span>Pedido #{item.orderId}</span>
-                        <span>
-                          Expectável: {formatDatePT(item.expectedDeliveryDate)}
-                        </span>
-                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setSelectedOrderId(item.orderId)}
+                      >
+                        <Eye size={14} />
+                        <span>Detalhes</span>
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => setSelectedOrderId(item.orderId)}
-                    >
-                      <Eye size={14} />
-                      <span>Detalhes</span>
-                    </button>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </div>
@@ -345,54 +367,90 @@ export default function EmployeeDashboard() {
                     <th>Nº Pedido</th>
                     <th>Equipamentos</th>
                     <th>Data de Criação</th>
-                    <th>Entrega Expectável</th>
+                    <th>Levantamento</th>
+                    <th>Data de Entrega</th>
                     <th>Responsável IT</th>
                     <th>Estado</th>
                     <th>Ações</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {userOrders.map((order) => (
-                    <tr key={order.id}>
-                      <td>
-                        <strong className="order-id-cell">#{order.id}</strong>
-                      </td>
-                      <td>
-                        <div className="items-chips-wrap">
-                          {(order.items || []).map((item, idx) => (
+                  {userOrders.map((order) => {
+                    const delivery = getDisplayedDeliveryDate(order)
+                    const pickup = getDisplayedPickupDate(order)
+                    return (
+                      <tr key={order.id}>
+                        <td>
+                          <strong className="order-id-cell">#{order.id}</strong>
+                        </td>
+                        <td>
+                          <div className="items-chips-wrap">
+                            {(order.items || []).map((item, idx) => (
+                              <span
+                                key={item.id || `${order.id}-${item.equipmentId}-${idx}`}
+                                className="item-chip"
+                              >
+                                {item.quantity}x{' '}
+                                {item.equipmentName ||
+                                  `Equipamento #${item.equipmentId}`}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td>{formatDatePT(order.creationDate)}</td>
+                        <td>
+                          {pickup.date ? (
+                            <div className="date-cell-stack">
+                              <span>{formatDatePT(pickup.date)}</span>
+                              <span
+                                className={`date-kind-sub ${
+                                  pickup.isEffective
+                                    ? 'date-kind-effective'
+                                    : ''
+                                }`}
+                              >
+                                {pickup.isEffective ? 'Efetivo' : 'Provável'}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-muted">—</span>
+                          )}
+                        </td>
+                        <td>
+                          <div className="date-cell-stack">
+                            <span>{formatDatePT(delivery.date)}</span>
                             <span
-                              key={item.id || `${order.id}-${item.equipmentId}-${idx}`}
-                              className="item-chip"
+                              className={`date-kind-sub ${
+                                delivery.isEffective
+                                  ? 'date-kind-effective'
+                                  : ''
+                              }`}
                             >
-                              {item.quantity}x{' '}
-                              {item.equipmentName ||
-                                `Equipamento #${item.equipmentId}`}
+                              {delivery.isEffective ? 'Efetiva' : 'Provável'}
                             </span>
-                          ))}
-                        </div>
-                      </td>
-                      <td>{formatDatePT(order.creationDate)}</td>
-                      <td>{formatDatePT(order.expectedDeliveryDate)}</td>
-                      <td>
-                        {order.approverName || (
-                          <span className="text-muted">Por atribuir</span>
-                        )}
-                      </td>
-                      <td>
-                        <StatusBadge status={order.status} size="sm" />
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => setSelectedOrderId(order.id)}
-                        >
-                          <Eye size={14} />
-                          <span>Detalhes</span>
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                          </div>
+                        </td>
+                        <td>
+                          {order.approverName || (
+                            <span className="text-muted">Por atribuir</span>
+                          )}
+                        </td>
+                        <td>
+                          <StatusBadge status={order.status} size="sm" />
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => setSelectedOrderId(order.id)}
+                          >
+                            <Eye size={14} />
+                            <span>Detalhes</span>
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>

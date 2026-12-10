@@ -33,6 +33,7 @@ export default function CartDrawer() {
     addToast,
   } = useApp()
 
+  const [expectedPickupDate, setExpectedPickupDate] = useState('')
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -45,9 +46,25 @@ export default function CartDrawer() {
     e.preventDefault()
     if (cart.length === 0 || submitting) return
 
+    if (
+      expectedPickupDate &&
+      expectedDeliveryDate &&
+      expectedPickupDate > expectedDeliveryDate
+    ) {
+      addToast(
+        'A data provável de levantamento não pode ser posterior à data provável de entrega.',
+        'error'
+      )
+      return
+    }
+
     setSubmitting(true)
     try {
-      await submitCartOrder(expectedDeliveryDate || null)
+      await submitCartOrder(
+        expectedDeliveryDate || null,
+        expectedPickupDate || null
+      )
+      setExpectedPickupDate('')
       setExpectedDeliveryDate('')
     } catch (err) {
       addToast(err.message || 'Erro ao submeter pedido.', 'error')
@@ -167,6 +184,25 @@ export default function CartDrawer() {
         {cart.length > 0 && (
           <form className="drawer-footer" onSubmit={handleSubmit}>
             <div className="form-group">
+              <label htmlFor="cart-expected-pickup-date" className="form-label">
+                <Calendar size={14} />
+                <span>Data de Levantamento Pretendida (Opcional)</span>
+              </label>
+              <input
+                id="cart-expected-pickup-date"
+                type="date"
+                className="form-input"
+                min={todayStr}
+                max={expectedDeliveryDate || undefined}
+                value={expectedPickupDate}
+                onChange={(e) => setExpectedPickupDate(e.target.value)}
+              />
+              <span className="form-hint">
+                Pode ajustar esta data até à aprovação pelo IT.
+              </span>
+            </div>
+
+            <div className="form-group">
               <label htmlFor="cart-expected-date" className="form-label">
                 <Calendar size={14} />
                 <span>Data de Entrega Pretendida (Opcional)</span>
@@ -175,7 +211,7 @@ export default function CartDrawer() {
                 id="cart-expected-date"
                 type="date"
                 className="form-input"
-                min={todayStr}
+                min={expectedPickupDate || todayStr}
                 value={expectedDeliveryDate}
                 onChange={(e) => setExpectedDeliveryDate(e.target.value)}
               />

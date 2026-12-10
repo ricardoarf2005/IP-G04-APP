@@ -390,7 +390,7 @@ export function AppProvider({ children }) {
   }, [])
 
   const submitCartOrder = useCallback(
-    async (expectedDeliveryDate = null) => {
+    async (expectedDeliveryDate = null, expectedPickupDate = null) => {
       const activeUser = currentUserRef.current
       if (!activeUser || cart.length === 0) return null
 
@@ -400,6 +400,7 @@ export function AppProvider({ children }) {
           quantity: c.quantity,
         })),
         expectedDeliveryDate: expectedDeliveryDate || undefined,
+        expectedPickupDate: expectedPickupDate || undefined,
       })
 
       setCart([])

@@ -15,8 +15,11 @@ import {
   STATUS_META,
   StatusEnum,
   canEditExpectedDeliveryDate,
+  canEditExpectedPickupDate,
   canManageOrder,
   getAvailableTransitions,
+  getDisplayedDeliveryDate,
+  getDisplayedPickupDate,
 } from '../constants/enums'
 import { useApp } from '../context/AppContext'
 import { orderApi } from '../services/api'
@@ -83,12 +86,18 @@ export default function OrderDetailModal({ orderId, onClose }) {
   const [loading, setLoading] = useState(false)
   const [selectedTransition, setSelectedTransition] = useState(null)
   const [transitionComment, setTransitionComment] = useState('')
+  const [transitionPickupDate, setTransitionPickupDate] = useState('')
   const [submittingTransition, setSubmittingTransition] = useState(false)
 
   const [editingDate, setEditingDate] = useState(false)
   const [newExpectedDate, setNewExpectedDate] = useState('')
   const [dateComment, setDateComment] = useState('')
   const [submittingDate, setSubmittingDate] = useState(false)
+
+  const [editingPickupDate, setEditingPickupDate] = useState(false)
+  const [newExpectedPickupDate, setNewExpectedPickupDate] = useState('')
+  const [pickupDateComment, setPickupDateComment] = useState('')
+  const [submittingPickupDate, setSubmittingPickupDate] = useState(false)
 
   useEffect(() => {
     if (!orderId) return
@@ -101,6 +110,7 @@ export default function OrderDetailModal({ orderId, onClose }) {
         if (!active) return
         setOrder(data)
         setNewExpectedDate(toDateInputValue(data?.expectedDeliveryDate))
+        setNewExpectedPickupDate(toDateInputValue(data?.expectedPickupDate))
       } catch (err) {
         if (!active) return
         addToast(err.message || `Erro ao carregar o pedido #${orderId}.`, 'error')
@@ -128,7 +138,22 @@ export default function OrderDetailModal({ orderId, onClose }) {
   const userCanEditExpectedDate = order
     ? canEditExpectedDeliveryDate(order, currentUser)
     : false
+  const userCanEditExpectedPickupDate = order
+    ? canEditExpectedPickupDate(order, currentUser)
+    : false
   const transitions = order ? getAvailableTransitions(order, currentUser) : []
+
+  const displayedDelivery = getDisplayedDeliveryDate(order)
+  const displayedPickup = getDisplayedPickupDate(order)
+  const todayStr = getTodayDateString()
+  const maxPickupDateStr = toDateInputValue(order?.expectedDeliveryDate)
+  const minDeliveryDateStr =
+    order?.status !== StatusEnum.ONGOING && order?.expectedPickupDate
+      ? [todayStr, toDateInputValue(order.expectedPickupDate)]
+          .filter(Boolean)
+          .sort()
+          .pop()
+      : todayStr
 
   const isException = order && EXCEPTION_STATUSES.includes(order.status)
   const linearIndex = order ? LINEAR_STEPS.indexOf(order.status) : -1
@@ -154,11 +179,38 @@ export default function OrderDetailModal({ orderId, onClose }) {
       return
     }
 
+    if (selectedTransition.requiresPickupDate) {
+      if (!transitionPickupDate) {
+        addToast(
+          'É obrigatório indicar a data provável de levantamento ao aprovar o pedido.',
+          'error'
+        )
+        return
+      }
+      if (transitionPickupDate < todayStr) {
+        addToast(
+          'A data provável de levantamento não pode ser anterior à data atual.',
+          'error'
+        )
+        return
+      }
+      if (maxPickupDateStr && transitionPickupDate > maxPickupDateStr) {
+        addToast(
+          'A data provável de levantamento não pode ser posterior à data provável de entrega.',
+          'error'
+        )
+        return
+      }
+    }
+
     setSubmittingTransition(true)
     try {
       const updated = await orderApi.updateOrderStatus(order.id, {
         status: selectedTransition.targetStatus,
         comments: transitionComment.trim() || null,
+        expectedPickupDate: selectedTransition.requiresPickupDate
+          ? transitionPickupDate
+          : null,
       })
 
       if (
@@ -179,7 +231,9 @@ export default function OrderDetailModal({ orderId, onClose }) {
 
       setSelectedTransition(null)
       setTransitionComment('')
+      setTransitionPickupDate('')
       setEditingDate(false)
+      setEditingPickupDate(false)
 
       const fresh = await orderApi.getOrderDetails(order.id).catch(() => updated)
       setOrder(fresh)
@@ -204,7 +258,7 @@ export default function OrderDetailModal({ orderId, onClose }) {
         comments: dateComment.trim() || null,
       })
       addToast(
-        `Data de entrega expectável do Pedido #${order.id} atualizada.`,
+        `Data de entrega provável do Pedido #${order.id} atualizada.`,
         'success'
       )
       setEditingDate(false)
@@ -214,11 +268,55 @@ export default function OrderDetailModal({ orderId, onClose }) {
       await refreshAll()
     } catch (err) {
       addToast(
-        err.message || 'Erro ao atualizar data de entrega expectável.',
+        err.message || 'Erro ao atualizar data de entrega provável.',
         'error'
       )
     } finally {
       setSubmittingDate(false)
+    }
+  }
+
+  const handleSaveExpectedPickupDate = async (e) => {
+    e.preventDefault()
+    if (
+      !order ||
+      !userCanEditExpectedPickupDate ||
+      !newExpectedPickupDate ||
+      submittingPickupDate
+    ) {
+      return
+    }
+
+    if (maxPickupDateStr && newExpectedPickupDate > maxPickupDateStr) {
+      addToast(
+        'A data provável de levantamento não pode ser posterior à data provável de entrega.',
+        'error'
+      )
+      return
+    }
+
+    setSubmittingPickupDate(true)
+    try {
+      const updated = await orderApi.updateExpectedPickupDate(order.id, {
+        expectedPickupDate: newExpectedPickupDate,
+        comments: pickupDateComment.trim() || null,
+      })
+      addToast(
+        `Data provável de levantamento do Pedido #${order.id} atualizada.`,
+        'success'
+      )
+      setEditingPickupDate(false)
+      setPickupDateComment('')
+      const fresh = await orderApi.getOrderDetails(order.id).catch(() => updated)
+      setOrder(fresh)
+      await refreshAll()
+    } catch (err) {
+      addToast(
+        err.message || 'Erro ao atualizar data provável de levantamento.',
+        'error'
+      )
+    } finally {
+      setSubmittingPickupDate(false)
     }
   }
 
@@ -343,7 +441,47 @@ export default function OrderDetailModal({ orderId, onClose }) {
                 <div className="meta-card">
                   <div className="meta-card-top">
                     <span className="meta-label">
-                      <Calendar size={13} /> Entrega / Devolução Expectável
+                      <Calendar size={13} />{' '}
+                      {displayedPickup.isEffective
+                        ? 'Levantamento Efetivo'
+                        : 'Levantamento Provável'}
+                    </span>
+                    {userCanEditExpectedPickupDate && (
+                      <button
+                        type="button"
+                        className="link-btn"
+                        onClick={() => {
+                          setNewExpectedPickupDate(
+                            toDateInputValue(order.expectedPickupDate)
+                          )
+                          setEditingDate(false)
+                          setEditingPickupDate((prev) => !prev)
+                        }}
+                      >
+                        <Edit3 size={12} /> Alterar
+                      </button>
+                    )}
+                  </div>
+                  <strong
+                    className={`meta-value ${
+                      displayedPickup.isEffective ? 'meta-value-effective' : ''
+                    }`}
+                  >
+                    {displayedPickup.date ? (
+                      formatDatePT(displayedPickup.date)
+                    ) : (
+                      <span className="text-muted">Por definir</span>
+                    )}
+                  </strong>
+                </div>
+
+                <div className="meta-card">
+                  <div className="meta-card-top">
+                    <span className="meta-label">
+                      <Calendar size={13} />{' '}
+                      {displayedDelivery.isEffective
+                        ? 'Entrega Efetiva'
+                        : 'Entrega / Devolução Provável'}
                     </span>
                     {userCanEditExpectedDate && (
                       <button
@@ -353,6 +491,7 @@ export default function OrderDetailModal({ orderId, onClose }) {
                           setNewExpectedDate(
                             toDateInputValue(order.expectedDeliveryDate)
                           )
+                          setEditingPickupDate(false)
                           setEditingDate((prev) => !prev)
                         }}
                       >
@@ -360,8 +499,12 @@ export default function OrderDetailModal({ orderId, onClose }) {
                       </button>
                     )}
                   </div>
-                  <strong className="meta-value">
-                    {formatDatePT(order.expectedDeliveryDate)}
+                  <strong
+                    className={`meta-value ${
+                      displayedDelivery.isEffective ? 'meta-value-effective' : ''
+                    }`}
+                  >
+                    {formatDatePT(displayedDelivery.date)}
                   </strong>
                 </div>
               </div>
@@ -380,13 +523,84 @@ export default function OrderDetailModal({ orderId, onClose }) {
                 </div>
               )}
 
+              {/* Inline Expected Pickup Date Edit Form (Requester before approval) */}
+              {editingPickupDate && userCanEditExpectedPickupDate && (
+                <form
+                  className="inline-action-box"
+                  onSubmit={handleSaveExpectedPickupDate}
+                >
+                  <h4>Alterar Data Provável de Levantamento</h4>
+                  <div className="form-grid-2">
+                    <div className="form-group">
+                      <label
+                        htmlFor="edit-expected-pickup-date"
+                        className="form-label"
+                      >
+                        Nova Data de Levantamento *
+                      </label>
+                      <input
+                        id="edit-expected-pickup-date"
+                        type="date"
+                        className="form-input"
+                        min={todayStr}
+                        max={maxPickupDateStr || undefined}
+                        value={newExpectedPickupDate}
+                        onChange={(e) => setNewExpectedPickupDate(e.target.value)}
+                        required
+                      />
+                      {maxPickupDateStr && (
+                        <span className="form-hint">
+                          Deve ser igual ou anterior à entrega provável (
+                          {formatDatePT(order.expectedDeliveryDate)}).
+                        </span>
+                      )}
+                    </div>
+                    <div className="form-group">
+                      <label
+                        htmlFor="edit-pickup-date-comment"
+                        className="form-label"
+                      >
+                        Comentário (Opcional)
+                      </label>
+                      <input
+                        id="edit-pickup-date-comment"
+                        type="text"
+                        className="form-input"
+                        placeholder="Motivo ou disponibilidade para levantamento..."
+                        value={pickupDateComment}
+                        onChange={(e) => setPickupDateComment(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="inline-action-buttons">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setEditingPickupDate(false)}
+                      disabled={submittingPickupDate}
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      className="btn btn-primary btn-sm"
+                      disabled={submittingPickupDate}
+                    >
+                      {submittingPickupDate
+                        ? 'A guardar...'
+                        : 'Guardar Data de Levantamento'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
               {/* Inline Expected Date Edit Form */}
               {editingDate && userCanEditExpectedDate && (
                 <form
                   className="inline-action-box"
                   onSubmit={handleSaveExpectedDate}
                 >
-                  <h4>Alterar Data de Entrega / Devolução Expectável</h4>
+                  <h4>Alterar Data de Entrega / Devolução Provável</h4>
                   <div className="form-grid-2">
                     <div className="form-group">
                       <label htmlFor="edit-expected-date" className="form-label">
@@ -396,7 +610,7 @@ export default function OrderDetailModal({ orderId, onClose }) {
                         id="edit-expected-date"
                         type="date"
                         className="form-input"
-                        min={getTodayDateString()}
+                        min={minDeliveryDateStr}
                         value={newExpectedDate}
                         onChange={(e) => setNewExpectedDate(e.target.value)}
                         required
@@ -454,6 +668,16 @@ export default function OrderDetailModal({ orderId, onClose }) {
                         onClick={() => {
                           setSelectedTransition(t)
                           setTransitionComment('')
+                          if (t.requiresPickupDate) {
+                            const suggested = toDateInputValue(
+                              order.expectedPickupDate
+                            )
+                            setTransitionPickupDate(
+                              suggested && suggested >= todayStr ? suggested : ''
+                            )
+                          } else {
+                            setTransitionPickupDate('')
+                          }
                         }}
                       >
                         {t.label}
@@ -470,6 +694,50 @@ export default function OrderDetailModal({ orderId, onClose }) {
                         Confirmar ação:{' '}
                         <strong>{selectedTransition.label}</strong>
                       </div>
+
+                      {selectedTransition.isRescheduleRequest && (
+                        <div className="info-banner">
+                          <Info size={16} />
+                          <span>
+                            O pedido voltará para análise (Pendente) junto do
+                            responsável IT para definição de uma nova data de
+                            levantamento. O stock reservado será temporariamente
+                            reposto.
+                          </span>
+                        </div>
+                      )}
+
+                      {selectedTransition.requiresPickupDate && (
+                        <div className="form-group">
+                          <label
+                            htmlFor="transition-pickup-date"
+                            className="form-label"
+                          >
+                            Data de Levantamento{' '}
+                            <span className="required-mark">* Obrigatória</span>
+                          </label>
+                          <input
+                            id="transition-pickup-date"
+                            type="date"
+                            className="form-input"
+                            min={todayStr}
+                            max={maxPickupDateStr || undefined}
+                            value={transitionPickupDate}
+                            onChange={(e) =>
+                              setTransitionPickupDate(e.target.value)
+                            }
+                            required
+                          />
+                          <span className="form-hint">
+                            {order.expectedPickupDate
+                              ? `Sugestão do colaborador: ${formatDatePT(order.expectedPickupDate)}. `
+                              : ''}
+                            Deve ser igual ou anterior à data provável de entrega (
+                            {formatDatePT(order.expectedDeliveryDate)}).
+                          </span>
+                        </div>
+                      )}
+
                       <div className="form-group">
                         <label
                           htmlFor="transition-comment"
@@ -487,9 +755,11 @@ export default function OrderDetailModal({ orderId, onClose }) {
                           className="form-textarea"
                           rows={3}
                           placeholder={
-                            selectedTransition.requiresComment
-                              ? 'Indique a justificação para esta decisão...'
-                              : 'Adicione notas ou observações de acompanhamento (opcional)...'
+                            selectedTransition.isRescheduleRequest
+                              ? 'Indique o motivo e/ou a nova data de levantamento pretendida...'
+                              : selectedTransition.requiresComment
+                                ? 'Indique a justificação para esta decisão...'
+                                : 'Adicione notas ou observações de acompanhamento (opcional)...'
                           }
                           value={transitionComment}
                           onChange={(e) => setTransitionComment(e.target.value)}
@@ -503,6 +773,7 @@ export default function OrderDetailModal({ orderId, onClose }) {
                           onClick={() => {
                             setSelectedTransition(null)
                             setTransitionComment('')
+                            setTransitionPickupDate('')
                           }}
                           disabled={submittingTransition}
                         >

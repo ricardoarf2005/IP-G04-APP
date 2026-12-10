@@ -154,10 +154,40 @@ const DATE_EDITABLE_STATUSES = [
   StatusEnum.ONGOING,
 ]
 
+const PICKUP_DATE_EDITABLE_STATUSES = [
+  StatusEnum.OPENED,
+  StatusEnum.PENDING,
+  StatusEnum.BLOCKED,
+]
+
+export function getDisplayedDeliveryDate(order) {
+  if (!order) return { date: null, isEffective: false }
+  if (order.effectiveDeliveryDate) {
+    return { date: order.effectiveDeliveryDate, isEffective: true }
+  }
+  return { date: order.expectedDeliveryDate || null, isEffective: false }
+}
+
+export function getDisplayedPickupDate(order) {
+  if (!order) return { date: null, isEffective: false }
+  if (order.effectivePickupDate) {
+    return { date: order.effectivePickupDate, isEffective: true }
+  }
+  return { date: order.expectedPickupDate || null, isEffective: false }
+}
+
 export function canEditExpectedDeliveryDate(order, user) {
   if (!order || !user) return false
+  if (order.effectiveDeliveryDate) return false
   if (!DATE_EDITABLE_STATUSES.includes(order.status)) return false
   return canManageOrder(order, user)
+}
+
+export function canEditExpectedPickupDate(order, user) {
+  if (!order || !user) return false
+  if (order.effectivePickupDate) return false
+  if (!PICKUP_DATE_EDITABLE_STATUSES.includes(order.status)) return false
+  return Number(user.id) === Number(order.userId)
 }
 
 export function getAvailableTransitions(order, user) {
@@ -174,9 +204,24 @@ export function getAvailableTransitions(order, user) {
   const isRequester = Number(user.id) === Number(order.userId)
   const isApprover = canManageOrder(order, user)
 
+  if (isRequester && order.status === StatusEnum.APPROVED) {
+    transitions.push({
+      targetStatus: StatusEnum.PENDING,
+      label: 'Pedir Nova Data de Levantamento',
+      variant: 'secondary',
+      requiresComment: true,
+      isRescheduleRequest: true,
+    })
+  }
+
   if (
     isRequester &&
-    [StatusEnum.OPENED, StatusEnum.PENDING, StatusEnum.BLOCKED].includes(order.status)
+    [
+      StatusEnum.OPENED,
+      StatusEnum.PENDING,
+      StatusEnum.BLOCKED,
+      StatusEnum.APPROVED,
+    ].includes(order.status)
   ) {
     transitions.push({
       targetStatus: StatusEnum.CLOSED,
@@ -201,6 +246,7 @@ export function getAvailableTransitions(order, user) {
             label: 'Aprovar Pedido',
             variant: 'success',
             requiresComment: false,
+            requiresPickupDate: true,
           },
           {
             targetStatus: StatusEnum.REJECTED,
@@ -218,6 +264,7 @@ export function getAvailableTransitions(order, user) {
             label: 'Aprovar Pedido',
             variant: 'success',
             requiresComment: false,
+            requiresPickupDate: true,
           },
           {
             targetStatus: StatusEnum.REJECTED,
@@ -235,6 +282,7 @@ export function getAvailableTransitions(order, user) {
             label: 'Reaprovar (Verificar Stock)',
             variant: 'success',
             requiresComment: false,
+            requiresPickupDate: true,
           },
           {
             targetStatus: StatusEnum.REJECTED,

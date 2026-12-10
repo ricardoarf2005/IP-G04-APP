@@ -11,6 +11,8 @@ import {
   STATUS_META,
   StatusEnum,
   canManageOrder,
+  getDisplayedDeliveryDate,
+  getDisplayedPickupDate,
 } from '../constants/enums'
 import { useApp } from '../context/AppContext'
 import { orderApi } from '../services/api'
@@ -254,7 +256,8 @@ export default function OrdersPage() {
                     <th>Requisitante</th>
                     <th>Equipamentos</th>
                     <th>Data de Criação</th>
-                    <th>Entrega Expectável</th>
+                    <th>Levantamento</th>
+                    <th>Data de Entrega</th>
                     <th>Responsável IT</th>
                     <th>Estado</th>
                     <th>Ações</th>
@@ -263,6 +266,8 @@ export default function OrdersPage() {
                 <tbody>
                   {displayedOrders.map((order) => {
                     const manageable = canManageOrder(order, currentUser)
+                    const delivery = getDisplayedDeliveryDate(order)
+                    const pickup = getDisplayedPickupDate(order)
                     return (
                       <tr key={order.id}>
                         <td>
@@ -291,7 +296,38 @@ export default function OrdersPage() {
                           </div>
                         </td>
                         <td>{formatDatePT(order.creationDate)}</td>
-                        <td>{formatDatePT(order.expectedDeliveryDate)}</td>
+                        <td>
+                          {pickup.date ? (
+                            <div className="date-cell-stack">
+                              <span>{formatDatePT(pickup.date)}</span>
+                              <span
+                                className={`date-kind-sub ${
+                                  pickup.isEffective
+                                    ? 'date-kind-effective'
+                                    : ''
+                                }`}
+                              >
+                                {pickup.isEffective ? 'Efetivo' : 'Provável'}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-muted">—</span>
+                          )}
+                        </td>
+                        <td>
+                          <div className="date-cell-stack">
+                            <span>{formatDatePT(delivery.date)}</span>
+                            <span
+                              className={`date-kind-sub ${
+                                delivery.isEffective
+                                  ? 'date-kind-effective'
+                                  : ''
+                              }`}
+                            >
+                              {delivery.isEffective ? 'Efetiva' : 'Provável'}
+                            </span>
+                          </div>
+                        </td>
                         <td>
                           {order.approverName || (
                             <span className="text-muted">Por atribuir</span>

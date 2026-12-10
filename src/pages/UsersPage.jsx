@@ -3,8 +3,8 @@ import {
   Edit3,
   ExternalLink,
   Laptop,
+  Power,
   Search,
-  Trash2,
   UserPlus,
   Users,
   X,
@@ -16,6 +16,8 @@ import {
   ROLE_META,
   RoleEnum,
   TypeOfContractEnum,
+  getDisplayedDeliveryDate,
+  getDisplayedPickupDate,
 } from '../constants/enums'
 import { useApp } from '../context/AppContext'
 import { userApi } from '../services/api'
@@ -33,7 +35,6 @@ const EMPTY_USER_FORM = {
   department: DepartmentEnum.DEV,
   typeOfContract: TypeOfContractEnum.PERMANENT,
   endDate: '',
-  isActive: true,
 }
 
 function formatContractEndDate(user) {
@@ -82,9 +83,15 @@ export default function UsersPage() {
     addToast,
   } = useApp()
 
+  const isITManager =
+    currentUser?.role === RoleEnum.MANAGER &&
+    currentUser?.department === DepartmentEnum.IT
+
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('ALL')
   const [deptFilter, setDeptFilter] = useState('ALL')
+  const [statusFilter, setStatusFilter] = useState('ALL')
+  const [togglingId, setTogglingId] = useState(null)
 
   const [userModalOpen, setUserModalOpen] = useState(false)
   const [editingUser, setEditingUser] = useState(null)
@@ -102,6 +109,8 @@ export default function UsersPage() {
     return users.filter((u) => {
       if (roleFilter !== 'ALL' && u.role !== roleFilter) return false
       if (deptFilter !== 'ALL' && u.department !== deptFilter) return false
+      if (statusFilter === 'ACTIVE' && u.isActive === false) return false
+      if (statusFilter === 'INACTIVE' && u.isActive !== false) return false
       if (q) {
         const matchName = (u.name || '').toLowerCase().includes(q)
         const matchEmail = (u.email || '').toLowerCase().includes(q)
@@ -110,7 +119,7 @@ export default function UsersPage() {
       }
       return true
     })
-  }, [users, search, roleFilter, deptFilter])
+  }, [users, search, roleFilter, deptFilter, statusFilter])
 
   const openCreateModal = () => {
     setEditingUser(null)
@@ -131,7 +140,6 @@ export default function UsersPage() {
         u.typeOfContract === TypeOfContractEnum.PERMANENT
           ? ''
           : toDateInputValue(u.endDate),
-      isActive: u.isActive !== false,
     })
     setUserModalOpen(true)
   }
@@ -181,7 +189,6 @@ export default function UsersPage() {
           department: formState.department,
           typeOfContract: formState.typeOfContract,
           endDate: serializedEndDate,
-          isActive: formState.isActive,
         })
         addToast(
           `Utilizador "${formState.name}" atualizado com sucesso!`,
@@ -198,18 +205,32 @@ export default function UsersPage() {
     }
   }
 
-  const handleDeleteUser = async (u) => {
-    const confirmed = window.confirm(
-      `Tem a certeza que pretende eliminar permanentemente o utilizador "${u.name}" (${u.email})?`
-    )
-    if (!confirmed) return
+  const handleToggleUserActive = async (u) => {
+    if (!isITManager || togglingId) return
 
+    const isCurrentlyActive = u.isActive !== false
+    if (isCurrentlyActive) {
+      const confirmed = window.confirm(
+        `Tem a certeza que pretende desativar o utilizador "${u.name}" (${u.email})?\n\nO utilizador deixará de poder iniciar sessão ou realizar ações na aplicação. Todos os seus pedidos permanecerão inalterados.`
+      )
+      if (!confirmed) return
+    }
+
+    setTogglingId(u.id)
     try {
-      await userApi.deleteUser(u.id)
-      addToast(`Utilizador "${u.name}" eliminado com sucesso.`, 'success')
+      await userApi.setActiveStatus(u.id, !isCurrentlyActive)
+      addToast(
+        `Utilizador "${u.name}" ${isCurrentlyActive ? 'desativado' : 'reativado'} com sucesso.`,
+        'success'
+      )
       await refreshAll()
     } catch (err) {
-      addToast(err.message || 'Erro ao eliminar utilizador.', 'error')
+      addToast(
+        err.message || 'Erro ao alterar o estado do utilizador.',
+        'error'
+      )
+    } finally {
+      setTogglingId(null)
     }
   }
 
@@ -296,6 +317,17 @@ export default function UsersPage() {
               </option>
             ))}
           </select>
+
+          <select
+            className="form-select filter-select"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            aria-label="Filtrar por estado"
+          >
+            <option value="ALL">Todos os Estados</option>
+            <option value="ACTIVE">Ativos</option>
+            <option value="INACTIVE">Inativos</option>
+          </select>
         </div>
       </div>
 
@@ -325,8 +357,12 @@ export default function UsersPage() {
                 <tbody>
                   {filteredUsers.map((u) => {
                     const isSelf = Number(u.id) === Number(currentUser?.id)
+                    const isUserActive = u.isActive !== false
                     return (
-                      <tr key={u.id}>
+                      <tr
+                        key={u.id}
+                        className={!isUserActive ? 'table-row-inactive' : ''}
+                      >
                         <td>
                           <code>#{u.id}</code>
                         </td>
@@ -386,14 +422,23 @@ export default function UsersPage() {
                               <Edit3 size={14} />
                               <span>Editar</span>
                             </button>
-                            {!isSelf && (
+                            {isITManager && !isSelf && (
                               <button
                                 type="button"
-                                className="btn btn-danger btn-sm"
-                                onClick={() => handleDeleteUser(u)}
+                                className={`btn btn-sm ${
+                                  isUserActive ? 'btn-danger' : 'btn-success'
+                                }`}
+                                disabled={togglingId === u.id}
+                                onClick={() => handleToggleUserActive(u)}
                               >
-                                <Trash2 size={14} />
-                                <span>Eliminar</span>
+                                <Power size={14} />
+                                <span>
+                                  {togglingId === u.id
+                                    ? 'A atualizar...'
+                                    : isUserActive
+                                      ? 'Desativar'
+                                      : 'Reativar'}
+                                </span>
                               </button>
                             )}
                           </div>
@@ -593,24 +638,6 @@ export default function UsersPage() {
                 </div>
               </div>
 
-              {!isCreating && (
-                <div className="form-group">
-                  <label className="checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={formState.isActive}
-                      onChange={(e) =>
-                        setFormState((p) => ({
-                          ...p,
-                          isActive: e.target.checked,
-                        }))
-                      }
-                    />
-                    <span>Conta de utilizador ativa</span>
-                  </label>
-                </div>
-              )}
-
               <div className="modal-footer">
                 <button
                   type="button"
@@ -680,34 +707,49 @@ export default function UsersPage() {
                 </div>
               ) : (
                 <div className="possession-list">
-                  {possessionItems.map((item) => (
-                    <div key={item.id} className="possession-item">
-                      <div className="possession-item-main">
-                        <div className="possession-item-title-row">
-                          <span className="qty-pill">{item.quantity}x</span>
-                          <strong>{item.equipmentName}</strong>
+                  {possessionItems.map((item) => {
+                    const pickup = getDisplayedPickupDate(item)
+                    const delivery = getDisplayedDeliveryDate(item)
+                    return (
+                      <div key={item.id} className="possession-item">
+                        <div className="possession-item-main">
+                          <div className="possession-item-title-row">
+                            <span className="qty-pill">{item.quantity}x</span>
+                            <strong>{item.equipmentName}</strong>
+                          </div>
+                          <div className="possession-item-meta">
+                            <StatusBadge status={item.orderStatus} size="sm" />
+                            <span>Pedido #{item.orderId}</span>
+                            {pickup.date && (
+                              <span>
+                                {pickup.isEffective
+                                  ? 'Levantamento efetivo'
+                                  : 'Levantamento provável'}
+                                : {formatDatePT(pickup.date)}
+                              </span>
+                            )}
+                            <span>
+                              {delivery.isEffective
+                                ? 'Entrega efetiva'
+                                : 'Entrega provável'}
+                              : {formatDatePT(delivery.date)}
+                            </span>
+                          </div>
                         </div>
-                        <div className="possession-item-meta">
-                          <StatusBadge status={item.orderStatus} size="sm" />
-                          <span>Pedido #{item.orderId}</span>
-                          <span>
-                            Expectável: {formatDatePT(item.expectedDeliveryDate)}
-                          </span>
-                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            setPossessionModalUser(null)
+                            setSelectedOrderId(item.orderId)
+                          }}
+                        >
+                          <ExternalLink size={14} />
+                          <span>Abrir Pedido</span>
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => {
-                          setPossessionModalUser(null)
-                          setSelectedOrderId(item.orderId)
-                        }}
-                      >
-                        <ExternalLink size={14} />
-                        <span>Abrir Pedido</span>
-                      </button>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               )}
             </div>
