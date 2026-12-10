@@ -1,26 +1,108 @@
 import { StatusEnum, TypeOfContractEnum } from '../constants/enums'
 
 const JWT_STORAGE_KEY = 'assetlog_jwt'
+const REQUEST_TIMEOUT_MS = 10000
+const UNAVAILABLE_STATUS_CODES = new Set([502, 503, 504])
+
+export const API_CONNECTION_ERROR_MESSAGE =
+  'Sem ligação à API. Verifique a sua ligação e tente novamente.'
+
+const connectionListeners = new Set()
+const unauthorizedListeners = new Set()
+
+export function subscribeApiConnection(listener) {
+  connectionListeners.add(listener)
+  return () => {
+    connectionListeners.delete(listener)
+  }
+}
+
+export function subscribeUnauthorized(listener) {
+  unauthorizedListeners.add(listener)
+  return () => {
+    unauthorizedListeners.delete(listener)
+  }
+}
+
+function notifyApiConnection(isConnected) {
+  connectionListeners.forEach((listener) => {
+    try {
+      listener(isConnected)
+    } catch {
+      // Ignore listener failures
+    }
+  })
+}
+
+function notifyUnauthorized(message) {
+  unauthorizedListeners.forEach((listener) => {
+    try {
+      listener(message)
+    } catch {
+      // Ignore listener failures
+    }
+  })
+}
+
+function createConnectionError() {
+  const err = new Error(API_CONNECTION_ERROR_MESSAGE)
+  err.isConnectionError = true
+  return err
+}
 
 async function fetchApi(url, options = {}) {
+  const { skipUnauthorizedHandler = false, ...fetchOptions } = options
   const token = localStorage.getItem(JWT_STORAGE_KEY)
   const headers = {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...(options.headers || {}),
+    ...(fetchOptions.headers || {}),
   }
+
+  const controller = new AbortController()
+  const externalSignal = fetchOptions.signal
+  let timedOut = false
+
+  const onExternalAbort = () => controller.abort()
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort()
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true })
+    }
+  }
+
+  const timeoutId = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, REQUEST_TIMEOUT_MS)
 
   let response
   try {
     response = await fetch(url, {
-      ...options,
+      ...fetchOptions,
       headers,
+      signal: controller.signal,
     })
-  } catch {
-    throw new Error(
-      'Não foi possível contactar o servidor. Verifique a sua ligação e tente novamente.'
-    )
+  } catch (err) {
+    if (!timedOut && externalSignal?.aborted) {
+      throw err
+    }
+    notifyApiConnection(false)
+    throw createConnectionError()
+  } finally {
+    clearTimeout(timeoutId)
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort)
+    }
   }
+
+  if (UNAVAILABLE_STATUS_CODES.has(response.status)) {
+    notifyApiConnection(false)
+    throw createConnectionError()
+  }
+
+  notifyApiConnection(true)
 
   const text = await response.text()
   let parsed = null
@@ -38,14 +120,27 @@ async function fetchApi(url, options = {}) {
 
   if (response.status === 401) {
     const msg =
-      (typeof parsed === 'string' && parsed.trim()) ||
       parsed?.message ||
+      parsed?.title ||
+      (typeof parsed === 'string' && parsed.trim() ? parsed.trim() : null) ||
       'Sessão expirada ou credenciais inválidas.'
-    throw new Error(msg)
+    if (!skipUnauthorizedHandler) {
+      notifyUnauthorized(msg)
+    }
+    const error = new Error(msg)
+    error.status = 401
+    throw error
   }
 
   if (response.status === 403) {
-    throw new Error('Não tem permissão para realizar esta operação.')
+    const msg =
+      parsed?.message ||
+      parsed?.title ||
+      (typeof parsed === 'string' && parsed.trim() ? parsed.trim() : null) ||
+      'Não tem permissão para realizar esta operação.'
+    const error = new Error(msg)
+    error.status = 403
+    throw error
   }
 
   const message =
@@ -54,13 +149,16 @@ async function fetchApi(url, options = {}) {
     (typeof parsed === 'string' && parsed.trim() ? parsed : null) ||
     'Ocorreu um erro ao processar o pedido.'
 
-  throw new Error(message)
+  const error = new Error(message)
+  error.status = response.status
+  throw error
 }
 
 export const userApi = {
   async login(email, password) {
     const authData = await fetchApi('/api/auth/login', {
       method: 'POST',
+      skipUnauthorizedHandler: true,
       body: JSON.stringify({
         email: email.trim(),
         password,
@@ -92,7 +190,10 @@ export const userApi = {
     let me
     try {
       me = await fetchApi('/api/users/me')
-    } catch {
+    } catch (err) {
+      if (err?.isConnectionError || err?.status === 401) {
+        throw err
+      }
       me = await fetchApi('/api/auth/me')
     }
     return {
@@ -303,9 +404,8 @@ export const orderApi = {
     return fetchApi(`/api/order/${orderId}`)
   },
 
-  async createOrder({ userId, items, expectedDeliveryDate }) {
+  async createOrder({ items, expectedDeliveryDate }) {
     const body = {
-      userId: Number(userId),
       items: items.map((item) => ({
         equipmentId: Number(item.equipmentId),
         quantity: Number(item.quantity),
@@ -322,11 +422,10 @@ export const orderApi = {
     })
   },
 
-  async updateOrderStatus(orderId, { approverId, status, comments }) {
+  async updateOrderStatus(orderId, { status, comments }) {
     return fetchApi(`/api/order/${orderId}/status`, {
       method: 'PUT',
       body: JSON.stringify({
-        approverId: Number(approverId),
         status,
         comments: comments || null,
       }),
@@ -335,12 +434,11 @@ export const orderApi = {
 
   async updateExpectedDeliveryDate(
     orderId,
-    { approverId, expectedDeliveryDate, comments }
+    { expectedDeliveryDate, comments }
   ) {
     return fetchApi(`/api/order/${orderId}/expected-delivery-date`, {
       method: 'PUT',
       body: JSON.stringify({
-        approverId: Number(approverId),
         expectedDeliveryDate: new Date(expectedDeliveryDate).toISOString(),
         comments: comments || null,
       }),

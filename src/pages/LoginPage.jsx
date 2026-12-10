@@ -1,19 +1,15 @@
 import { useState } from 'react'
 import {
-  AlertCircle,
-  CheckCircle2,
   ClipboardCheck,
-  Info,
   Lock,
   LogIn,
   Mail,
   PackageCheck,
-  X,
 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 
 export default function LoginPage() {
-  const { login, addToast, toasts, removeToast } = useApp()
+  const { login, addToast } = useApp()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -148,29 +144,6 @@ export default function LoginPage() {
           </div>
         </section>
       </div>
-
-      {toasts.length > 0 && (
-        <div className="toast-container" role="status" aria-live="polite">
-          {toasts.map((toast) => (
-            <div key={toast.id} className={`toast-item toast-${toast.type}`}>
-              <span className="toast-icon">
-                {toast.type === 'success' && <CheckCircle2 size={18} />}
-                {toast.type === 'error' && <AlertCircle size={18} />}
-                {toast.type === 'info' && <Info size={18} />}
-              </span>
-              <span className="toast-message">{toast.message}</span>
-              <button
-                type="button"
-                className="toast-close"
-                onClick={() => removeToast(toast.id)}
-                aria-label="Fechar aviso"
-              >
-                <X size={14} />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   )
 }

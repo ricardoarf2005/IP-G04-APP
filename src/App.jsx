@@ -2,6 +2,7 @@ import './App.css'
 import CartDrawer from './components/CartDrawer'
 import Layout from './components/Layout'
 import OrderDetailModal from './components/OrderDetailModal'
+import ToastContainer from './components/ToastContainer'
 import { AppProvider, useApp } from './context/AppContext'
 import CatalogPage from './pages/CatalogPage'
 import EmployeeDashboard from './pages/EmployeeDashboard'
@@ -59,6 +60,7 @@ export default function App() {
   return (
     <AppProvider>
       <MainRouter />
+      <ToastContainer />
     </AppProvider>
   )
 }

@@ -8,8 +8,11 @@ import {
 } from 'react'
 import { RoleEnum, canActAsITApprover } from '../constants/enums'
 import {
+  API_CONNECTION_ERROR_MESSAGE,
   equipmentApi,
   orderApi,
+  subscribeApiConnection,
+  subscribeUnauthorized,
   trackingApi,
   userApi,
 } from '../services/api'
@@ -49,25 +52,76 @@ export function AppProvider({ children }) {
   const [toasts, setToasts] = useState([])
 
   const currentUserRef = useRef(currentUser)
+  const toastTimersRef = useRef(new Map())
+  const isApiOfflineRef = useRef(
+    typeof navigator !== 'undefined' ? navigator.onLine === false : false
+  )
+  const isRefreshingRef = useRef(false)
+
   useEffect(() => {
     currentUserRef.current = currentUser
   }, [currentUser])
+
+  useEffect(() => {
+    const timers = toastTimersRef.current
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer))
+      timers.clear()
+    }
+  }, [])
 
   const isManager = currentUser?.role === RoleEnum.MANAGER
   const isITStaff = canActAsITApprover(currentUser)
   const unreadOrderNotifsCount = notifications.filter((n) => !n.isRead).length
   const totalUnreadCount = unreadOrderNotifsCount
 
-  const addToast = useCallback((message, type = 'info') => {
+  const addToast = useCallback((message, type = 'info', options = {}) => {
+    const { icon = null, dedupeKey = null, duration = 4200 } = options
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-    setToasts((prev) => [...prev, { id, message, type }])
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id))
-    }, 4200)
+
+    setToasts((prev) => {
+      const alreadyExists = prev.some(
+        (t) =>
+          (dedupeKey && t.dedupeKey === dedupeKey) ||
+          (t.message === message && t.type === type)
+      )
+      if (alreadyExists) {
+        return prev
+      }
+      return [...prev, { id, message, type, icon, dedupeKey }]
+    })
+
+    const timer = setTimeout(() => {
+      toastTimersRef.current.delete(id)
+      setToasts((prev) =>
+        prev.some((t) => t.id === id) ? prev.filter((t) => t.id !== id) : prev
+      )
+    }, duration)
+    toastTimersRef.current.set(id, timer)
   }, [])
 
   const removeToast = useCallback((id) => {
+    const timer = toastTimersRef.current.get(id)
+    if (timer) {
+      clearTimeout(timer)
+      toastTimersRef.current.delete(id)
+    }
     setToasts((prev) => prev.filter((t) => t.id !== id))
+  }, [])
+
+  const removeToastByKey = useCallback((dedupeKey) => {
+    setToasts((prev) => {
+      const matching = prev.filter((t) => t.dedupeKey === dedupeKey)
+      if (matching.length === 0) return prev
+      matching.forEach((t) => {
+        const timer = toastTimersRef.current.get(t.id)
+        if (timer) {
+          clearTimeout(timer)
+          toastTimersRef.current.delete(t.id)
+        }
+      })
+      return prev.filter((t) => t.dedupeKey !== dedupeKey)
+    })
   }, [])
 
   const refreshAll = useCallback(async (targetUser = null) => {
@@ -77,6 +131,7 @@ export function AppProvider({ children }) {
     const userIsManager = activeUser.role === RoleEnum.MANAGER
     const userIsIT = canActAsITApprover(activeUser)
 
+    isRefreshingRef.current = true
     setLoading(true)
     try {
       const [
@@ -120,9 +175,105 @@ export function AppProvider({ children }) {
         loadedAllOrders !== null ? loadedAllOrders : sortedUserOrders
       )
     } finally {
+      isRefreshingRef.current = false
       setLoading(false)
     }
   }, [])
+
+  useEffect(() => {
+    const handleConnectionLost = () => {
+      isApiOfflineRef.current = true
+      removeToastByKey('api-connection-restored')
+      addToast(API_CONNECTION_ERROR_MESSAGE, 'error', {
+        icon: 'wifi-off',
+        dedupeKey: 'api-connection-lost',
+      })
+    }
+
+    const handleConnectionRestored = () => {
+      if (!isApiOfflineRef.current) return
+      isApiOfflineRef.current = false
+      removeToastByKey('api-connection-lost')
+      addToast('Ligação à API restabelecida.', 'success', {
+        icon: 'wifi',
+        dedupeKey: 'api-connection-restored',
+      })
+      if (currentUserRef.current && !isRefreshingRef.current) {
+        refreshAll(currentUserRef.current)
+      }
+    }
+
+    const unsubscribe = subscribeApiConnection((isConnected) => {
+      if (isConnected) {
+        handleConnectionRestored()
+      } else {
+        handleConnectionLost()
+      }
+    })
+
+    const handleBrowserOffline = () => {
+      handleConnectionLost()
+    }
+
+    const handleBrowserOnline = () => {
+      if (!isApiOfflineRef.current) return
+      if (currentUserRef.current) {
+        if (!isRefreshingRef.current) {
+          refreshAll(currentUserRef.current)
+        }
+      } else {
+        handleConnectionRestored()
+      }
+    }
+
+    window.addEventListener('offline', handleBrowserOffline)
+    window.addEventListener('online', handleBrowserOnline)
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      handleConnectionLost()
+    }
+
+    return () => {
+      unsubscribe()
+      window.removeEventListener('offline', handleBrowserOffline)
+      window.removeEventListener('online', handleBrowserOnline)
+    }
+  }, [addToast, refreshAll, removeToastByKey])
+
+  const clearSessionState = useCallback(() => {
+    localStorage.removeItem(JWT_STORAGE_KEY)
+    localStorage.removeItem(USER_STORAGE_KEY)
+    setCurrentUser(null)
+    currentUserRef.current = null
+    setUsers([])
+    setEquipments([])
+    setUserOrders([])
+    setAllOrders([])
+    setTrackings([])
+    setNotifications([])
+    setMyPossessionEquipments([])
+    setCart([])
+    setIsCartOpen(false)
+    setSelectedOrderId(null)
+    setActiveTab('dashboard')
+  }, [])
+
+  useEffect(() => {
+    const unsubscribe = subscribeUnauthorized((message) => {
+      const hadSession =
+        Boolean(currentUserRef.current) ||
+        Boolean(localStorage.getItem(JWT_STORAGE_KEY))
+      clearSessionState()
+      if (hadSession) {
+        addToast(
+          message || 'Sessão expirada. Por favor, inicie sessão novamente.',
+          'error',
+          { dedupeKey: 'auth-unauthorized' }
+        )
+      }
+    })
+    return unsubscribe
+  }, [addToast, clearSessionState])
 
   useEffect(() => {
     let active = true
@@ -134,27 +285,26 @@ export function AppProvider({ children }) {
         const me = await userApi.getMe()
         if (!active) return
         if (me?.isActive === false) {
-          localStorage.removeItem(JWT_STORAGE_KEY)
-          localStorage.removeItem(USER_STORAGE_KEY)
-          setCurrentUser(null)
+          clearSessionState()
           return
         }
         localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(me))
         setCurrentUser(me)
         currentUserRef.current = me
         await refreshAll(me)
-      } catch {
+      } catch (err) {
         if (!active) return
-        localStorage.removeItem(JWT_STORAGE_KEY)
-        localStorage.removeItem(USER_STORAGE_KEY)
-        setCurrentUser(null)
+        if (err?.isConnectionError) {
+          return
+        }
+        clearSessionState()
       }
     })()
 
     return () => {
       active = false
     }
-  }, [refreshAll])
+  }, [clearSessionState, refreshAll])
 
   const login = useCallback(
     async (email, password) => {
@@ -175,23 +325,9 @@ export function AppProvider({ children }) {
   )
 
   const logout = useCallback(() => {
-    localStorage.removeItem(JWT_STORAGE_KEY)
-    localStorage.removeItem(USER_STORAGE_KEY)
-    setCurrentUser(null)
-    currentUserRef.current = null
-    setUsers([])
-    setEquipments([])
-    setUserOrders([])
-    setAllOrders([])
-    setTrackings([])
-    setNotifications([])
-    setMyPossessionEquipments([])
-    setCart([])
-    setIsCartOpen(false)
-    setSelectedOrderId(null)
-    setActiveTab('dashboard')
+    clearSessionState()
     addToast('Sessão terminada com sucesso.', 'info')
-  }, [addToast])
+  }, [addToast, clearSessionState])
 
   const addToCart = useCallback(
     (equipment, quantity = 1) => {
@@ -259,7 +395,6 @@ export function AppProvider({ children }) {
       if (!activeUser || cart.length === 0) return null
 
       const created = await orderApi.createOrder({
-        userId: activeUser.id,
         items: cart.map((c) => ({
           equipmentId: c.equipment.id,
           quantity: c.quantity,

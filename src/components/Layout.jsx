@@ -1,10 +1,7 @@
 import {
-  AlertCircle,
   BarChart3,
   Bell,
-  CheckCircle2,
   ClipboardList,
-  Info,
   LayoutDashboard,
   LogOut,
   Package,
@@ -12,7 +9,6 @@ import {
   ShoppingCart,
   UserCheck,
   Users,
-  X,
 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { DepartmentBadge, RoleBadge } from './StatusBadge'
@@ -35,8 +31,6 @@ export default function Layout({ children }) {
     setIsCartOpen,
     totalUnreadCount,
     logout,
-    toasts,
-    removeToast,
   } = useApp()
 
   const cartTotalUnits = cart.reduce((sum, item) => sum + item.quantity, 0)
@@ -193,29 +187,6 @@ export default function Layout({ children }) {
           <div className="app-content-inner">{children}</div>
         </main>
       </div>
-
-      {toasts.length > 0 && (
-        <div className="toast-container" role="status" aria-live="polite">
-          {toasts.map((toast) => (
-            <div key={toast.id} className={`toast-item toast-${toast.type}`}>
-              <span className="toast-icon">
-                {toast.type === 'success' && <CheckCircle2 size={18} />}
-                {toast.type === 'error' && <AlertCircle size={18} />}
-                {toast.type === 'info' && <Info size={18} />}
-              </span>
-              <span className="toast-message">{toast.message}</span>
-              <button
-                type="button"
-                className="toast-close"
-                onClick={() => removeToast(toast.id)}
-                aria-label="Fechar aviso"
-              >
-                <X size={14} />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   )
 }

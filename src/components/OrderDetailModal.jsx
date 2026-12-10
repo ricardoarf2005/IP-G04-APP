@@ -14,6 +14,7 @@ import {
 import {
   STATUS_META,
   StatusEnum,
+  canEditExpectedDeliveryDate,
   canManageOrder,
   getAvailableTransitions,
 } from '../constants/enums'
@@ -124,6 +125,9 @@ export default function OrderDetailModal({ orderId, onClose }) {
   const userCanManageAsApprover = order
     ? canManageOrder(order, currentUser)
     : false
+  const userCanEditExpectedDate = order
+    ? canEditExpectedDeliveryDate(order, currentUser)
+    : false
   const transitions = order ? getAvailableTransitions(order, currentUser) : []
 
   const isException = order && EXCEPTION_STATUSES.includes(order.status)
@@ -153,7 +157,6 @@ export default function OrderDetailModal({ orderId, onClose }) {
     setSubmittingTransition(true)
     try {
       const updated = await orderApi.updateOrderStatus(order.id, {
-        approverId: currentUser.id,
         status: selectedTransition.targetStatus,
         comments: transitionComment.trim() || null,
       })
@@ -176,6 +179,7 @@ export default function OrderDetailModal({ orderId, onClose }) {
 
       setSelectedTransition(null)
       setTransitionComment('')
+      setEditingDate(false)
 
       const fresh = await orderApi.getOrderDetails(order.id).catch(() => updated)
       setOrder(fresh)
@@ -189,12 +193,13 @@ export default function OrderDetailModal({ orderId, onClose }) {
 
   const handleSaveExpectedDate = async (e) => {
     e.preventDefault()
-    if (!order || !newExpectedDate || submittingDate) return
+    if (!order || !userCanEditExpectedDate || !newExpectedDate || submittingDate) {
+      return
+    }
 
     setSubmittingDate(true)
     try {
       const updated = await orderApi.updateExpectedDeliveryDate(order.id, {
-        approverId: currentUser.id,
         expectedDeliveryDate: newExpectedDate,
         comments: dateComment.trim() || null,
       })
@@ -340,7 +345,7 @@ export default function OrderDetailModal({ orderId, onClose }) {
                     <span className="meta-label">
                       <Calendar size={13} /> Entrega / Devolução Expectável
                     </span>
-                    {userCanManageAsApprover && (
+                    {userCanEditExpectedDate && (
                       <button
                         type="button"
                         className="link-btn"
@@ -376,7 +381,7 @@ export default function OrderDetailModal({ orderId, onClose }) {
               )}
 
               {/* Inline Expected Date Edit Form */}
-              {editingDate && userCanManageAsApprover && (
+              {editingDate && userCanEditExpectedDate && (
                 <form
                   className="inline-action-box"
                   onSubmit={handleSaveExpectedDate}

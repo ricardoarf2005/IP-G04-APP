@@ -146,6 +146,20 @@ export function canManageOrder(order, user) {
   return true
 }
 
+const DATE_EDITABLE_STATUSES = [
+  StatusEnum.OPENED,
+  StatusEnum.PENDING,
+  StatusEnum.BLOCKED,
+  StatusEnum.APPROVED,
+  StatusEnum.ONGOING,
+]
+
+export function canEditExpectedDeliveryDate(order, user) {
+  if (!order || !user) return false
+  if (!DATE_EDITABLE_STATUSES.includes(order.status)) return false
+  return canManageOrder(order, user)
+}
+
 export function getAvailableTransitions(order, user) {
   if (!order || !user) return []
 
